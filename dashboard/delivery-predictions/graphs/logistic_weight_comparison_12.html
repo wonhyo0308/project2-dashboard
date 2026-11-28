@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>로지스틱 회귀 가중치 비율별 성능 비교</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 20px;
+            background: #f8fafc;
+        }
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+        h2 { margin-top: 0; color: #0f172a; margin-bottom: 8px; }
+        .desc { color: #64748b; font-size: 14px; margin-bottom: 20px; line-height: 1.6; }
+        .tradeoff-card {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .card-gain {
+            background: #ecfdf5;
+            border: 1px solid #10b981;
+            padding: 16px;
+            border-radius: 8px;
+            color: #065f46;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .card-cost {
+            background: #fff7ed;
+            border: 1px solid #f97316;
+            padding: 16px;
+            border-radius: 8px;
+            color: #9a3412;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .chart-section {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 28px;
+        }
+        .chart-header {
+            font-size: 16px;
+            font-weight: bold;
+            color: #1e293b;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #f1f5f9;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>⚖️ 로지스틱 회귀: 정상 vs 지연 학습 가중치 비율 비교 (1:1 ~ 1:5)</h2>
+        <div class="desc">
+            C=1.0으로 고정한 상태에서 지연(1) 클래스의 학습 비중을 1배에서 5배까지 높였을 때의 트레이드오프(Trade-off)를 비교합니다.
+        </div>
+
+        <div class="tradeoff-card">
+            <div class="card-gain">
+                <b>🎁 얻을 수 있는 점 (지연 방어 극대화):</b><br>
+                • 재현율이 <b>26.9% ➔ 75.2%</b>로 3배 가까이 폭발적 상승<br>
+                • 지연 방어 건수: <b>112건 ➔ 313건</b> (놓친 지연 304건 ➔ 103건으로 급감)<br>
+                • <b>가중치 1:3에서 F1-Score 정점(50.05%) 달성</b>
+            </div>
+            <div class="card-cost">
+                <b>⚠️ 감수해야 할 점 (운영 점검 부담):</b><br>
+                • 아침 점검 물량 폭증: <b>170건 ➔ 878건</b> (약 5.2배 증가)<br>
+                • 정밀도(점검 적중률) 하락: <b>65.9% ➔ 35.6%</b><br>
+                • 헛걸음 점검(FP): 58건 ➔ 565건 (인건비/공수 부담 가중)
+            </div>
+        </div>
+
+        <!-- 차트 1: 4대 지표 추이 -->
+        <div class="chart-section">
+            <div class="chart-header">📈 [차트 1] 가중치 비율에 따른 정밀도 vs 재현율 트레이드오프 (%)</div>
+            <div id="chart-metrics" style="width:100%; height:400px;"></div>
+        </div>
+
+        <!-- 차트 2: 건수 실적 비교 -->
+        <div class="chart-section">
+            <div class="chart-header">🎯 [차트 2] 가중치 비율별 찾아낸 지연(TP) vs 헛걸음(FP) vs 점검 대상 수</div>
+            <div id="chart-cm" style="width:100%; height:420px;"></div>
+        </div>
+    </div>
+
+    <script>
+        const weights = ['1:1 (기본)', '1:2', '1:3 (추천 🥇)', '1:4', '1:5'];
+
+        // 1. 지표 차트
+        const tracePrec = {
+            x: weights, y: [65.88, 52.55, 43.13, 38.58, 35.65],
+            name: '정밀도 (점검 적중률)', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#10b981', width: 3 }, marker: { size: 9 }
+        };
+        const traceRec = {
+            x: weights, y: [26.92, 47.12, 59.62, 68.99, 75.24],
+            name: '재현율 (지연 방어율)', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#f59e0b', width: 3 }, marker: { size: 9 }
+        };
+        const traceF1 = {
+            x: weights, y: [38.23, 49.68, 50.05, 49.48, 48.38],
+            name: 'F1-Score (종합 균형)', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#6366f1', width: 3, dash: 'dot' }, marker: { size: 9 }
+        };
+        const traceAcc = {
+            x: weights, y: [84.92, 83.46, 79.38, 75.58, 72.17],
+            name: '정확도 (Accuracy)', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#94a3b8', width: 2 }, marker: { size: 7 }
+        };
+
+        Plotly.newPlot('chart-metrics', [tracePrec, traceRec, traceF1, traceAcc], {
+            yaxis: { title: '백분율 (%)', range: [20, 90], ticksuffix: '%' },
+            margin: { t: 40, r: 20, l: 50, b: 50 },
+            legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: 1.15 }
+        }, {responsive: true});
+
+        // 2. 실적 건수 차트
+        const traceInspect = {
+            x: weights, y: [170, 373, 575, 744, 878],
+            name: '점검 대상 수 (총 작업량)', type: 'bar', marker: { color: '#cbd5e1' },
+            text: [170, 373, 575, 744, 878].map(v => v + '건'), textposition: 'auto'
+        };
+        const traceTP = {
+            x: weights, y: [112, 196, 248, 287, 313],
+            name: '찾아낸 지연 (TP, 성공)', type: 'bar', marker: { color: '#3b82f6' },
+            text: [112, 196, 248, 287, 313].map(v => v + '건'), textposition: 'auto'
+        };
+        const traceFP = {
+            x: weights, y: [58, 177, 327, 457, 565],
+            name: '과잉 점검 정상 (FP, 헛걸음)', type: 'bar', marker: { color: '#f87171' },
+            text: [58, 177, 327, 457, 565].map(v => v + '건'), textposition: 'auto'
+        };
+
+        Plotly.newPlot('chart-cm', [traceInspect, traceTP, traceFP], {
+            barmode: 'group',
+            yaxis: { title: '주문 건수 (건)', range: [0, 950] },
+            margin: { t: 40, r: 20, l: 50, b: 50 },
+            legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: 1.15 }
+        }, {responsive: true});
+    </script>
+</body>
+</html>

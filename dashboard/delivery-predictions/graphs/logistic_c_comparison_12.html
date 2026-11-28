@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>로지스틱 회귀 C값별 성능 및 혼동행렬 비교</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 20px;
+            background: #f8fafc;
+        }
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+            background: white;
+            padding: 28px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+        h2 { margin-top: 0; color: #0f172a; margin-bottom: 8px; }
+        .desc { color: #64748b; font-size: 14px; margin-bottom: 20px; line-height: 1.6; }
+        .summary-card {
+            background: #eff6ff;
+            border-left: 4px solid #3b82f6;
+            padding: 16px 20px;
+            border-radius: 0 8px 8px 0;
+            margin-bottom: 24px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .chart-box {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 28px;
+        }
+        .chart-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #1e293b;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #f1f5f9;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>📊 로지스틱 회귀 C값별 성능 비교 (C = 0.01 ~ 100)</h2>
+        <div class="desc">
+            규제 강도(C) 변화에 따른 5개 모델의 평가 기간(7~8월, 2,400건) 성능 지표와 혼동행렬을 비교합니다.
+        </div>
+
+        <div class="summary-card">
+            <b>💡 핵심 분석 요약:</b><br>
+            • <b>C = 0.01 (강한 규제):</b> 모델이 너무 보수적이 되어 지연 탐지(84건)가 급감하고 재현율이 20.2%로 떨어집니다.<br>
+            • <b>C = 1.0 (기본값):</b> F1-Score(38.23%)와 지연 방어 건수(112건)가 가장 우수합니다.<br>
+            • <b>C ≥ 1.0 (C=10, 100):</b> 계수가 더 이상 변하지 않고 수렴하여 <b>C=1과 완전히 동일한 결과</b>를 냅니다.
+        </div>
+
+        <!-- 차트 1: 지표 비교 -->
+        <div class="chart-box">
+            <div class="chart-title">📈 [차트 1] C값에 따른 4대 성능 평가 지표 변화 (%)</div>
+            <div id="chart-metrics" style="width:100%; height:400px;"></div>
+        </div>
+
+        <!-- 차트 2: 실적 건수 비교 -->
+        <div class="chart-box">
+            <div class="chart-title">🎯 [차트 2] C값별 점검 대상 건수 및 지연 탐지 실적 (건)</div>
+            <div id="chart-cm" style="width:100%; height:420px;"></div>
+        </div>
+    </div>
+
+    <script>
+        const cLabels = ['C = 0.01', 'C = 0.1', 'C = 1 (기본)', 'C = 10', 'C = 100'];
+
+        // 1. 지표 차트
+        const traceAcc = {
+            x: cLabels, y: [84.83, 84.96, 84.92, 84.92, 84.92],
+            name: '정확도 (Accuracy)', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#94a3b8', width: 2 }, marker: { size: 8 }
+        };
+        const tracePrec = {
+            x: cLabels, y: [72.41, 66.87, 65.88, 65.88, 65.88],
+            name: '정밀도 (Precision)', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#10b981', width: 3 }, marker: { size: 9 }
+        };
+        const traceRec = {
+            x: cLabels, y: [20.19, 26.20, 26.92, 26.92, 26.92],
+            name: '재현율 (Recall)', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#f59e0b', width: 3 }, marker: { size: 9 }
+        };
+        const traceF1 = {
+            x: cLabels, y: [31.58, 37.65, 38.23, 38.23, 38.23],
+            name: 'F1-Score', type: 'scatter', mode: 'lines+markers',
+            line: { color: '#6366f1', width: 3 }, marker: { size: 9 }
+        };
+
+        Plotly.newPlot('chart-metrics', [traceAcc, tracePrec, traceRec, traceF1], {
+            yaxis: { title: '백분율 (%)', range: [15, 90], ticksuffix: '%' },
+            margin: { t: 30, r: 20, l: 50, b: 50 },
+            legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: 1.15 }
+        }, {responsive: true});
+
+        // 2. 건수 차트
+        const traceInspect = {
+            x: cLabels, y: [116, 163, 170, 170, 170],
+            name: '점검 대상 수 (건)', type: 'bar', marker: { color: '#cbd5e1' },
+            text: [116, 163, 170, 170, 170].map(v => v + '건'), textposition: 'auto'
+        };
+        const traceTP = {
+            x: cLabels, y: [84, 109, 112, 112, 112],
+            name: '찾아낸 지연 (TP)', type: 'bar', marker: { color: '#3b82f6' },
+            text: [84, 109, 112, 112, 112].map(v => v + '건'), textposition: 'auto'
+        };
+        const traceFP = {
+            x: cLabels, y: [32, 54, 58, 58, 58],
+            name: '과잉 점검 정상 (FP)', type: 'bar', marker: { color: '#fb923c' },
+            text: [32, 54, 58, 58, 58].map(v => v + '건'), textposition: 'auto'
+        };
+
+        Plotly.newPlot('chart-cm', [traceInspect, traceTP, traceFP], {
+            barmode: 'group',
+            yaxis: { title: '주문 건수 (건)', range: [0, 220] },
+            margin: { t: 30, r: 20, l: 50, b: 50 },
+            legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: 1.15 }
+        }, {responsive: true});
+    </script>
+</body>
+</html>
